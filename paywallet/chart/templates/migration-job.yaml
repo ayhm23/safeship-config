@@ -1,0 +1,61 @@
+# Runs `alembic upgrade head` once for each deploy, as the table owner "postgres" (DESIGN §8).
+# Argo CD Sync hook in wave 0: after Postgres (wave -1) and before the app (wave 1).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: paywallet-migrate
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: migration
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    # Argo CD deletes the old Job just before it makes the next one. Until then, its log stays readable.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  # Try 3 times at most, for 5 minutes at most. Then the sync fails and the old app keeps running.
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: paywallet
+        app.kubernetes.io/part-of: safeship
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          # The same image as the app: it holds the Alembic files of this version.
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be the commit SHA" .Values.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: OWNER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paywallet-db
+                  key: owner-password
+            # The table owner. The app role paywallet_app cannot create or change tables.
+            - name: DATABASE_URL
+              value: "postgresql+asyncpg://postgres:$(OWNER_DB_PASSWORD)@{{ .Values.database.host }}:5432/{{ .Values.database.name }}"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,121 @@
+# Postgres for PayWallet: one pod, with its data on a PersistentVolumeClaim. Argo CD applies it
+# in sync wave -1 and waits until it is ready, so the migration Job (wave 0) finds a database.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: paywallet-postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  # The headless Service gives the pod a fixed DNS name.
+  serviceName: paywallet-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+      app.kubernetes.io/component: database
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: safeship
+        app.kubernetes.io/component: database
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The postgres user of the alpine image (UID 70), as in the dev stack. Never root.
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          # DESIGN §12: shared_buffers 128MB, inside the 512Mi limit.
+          args: ["-c", "shared_buffers=128MB"]
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.database.name }}
+            # The superuser "postgres" owns the tables and runs the migrations.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paywallet-db
+                  key: owner-password
+            # 10-app-role.sh reads it at the first start and gives it to the role paywallet_app.
+            - name: PAYWALLET_APP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: paywallet-db
+                  key: app-password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # -h 127.0.0.1: during the first start, a temporary server listens only on the socket.
+          # The check passes only when the real server accepts TCP connections.
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "{{ .Values.database.name }}"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # The first start (initdb and the init script) takes some seconds, so wait 30 s.
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "{{ .Values.database.name }}"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: {{ .Values.postgres.resources.requests.cpu }}
+              memory: {{ .Values.postgres.resources.requests.memory }}
+            limits:
+              cpu: {{ .Values.postgres.resources.limits.cpu }}
+              memory: {{ .Values.postgres.resources.limits.memory }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # postgres:18 keeps its data below this path (in 18/docker).
+            - name: data
+              mountPath: /var/lib/postgresql
+            # The Unix socket of the server.
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            # Postgres runs the files in this folder once, when the data folder is empty.
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: init-scripts
+          configMap:
+            name: paywallet-postgres-init
+  # Kubernetes makes one PVC for the pod and keeps it when the pod or the StatefulSet is deleted.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: postgres
+          app.kubernetes.io/part-of: safeship
+          app.kubernetes.io/component: database
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # No storageClassName: Minikube uses its default class "standard".
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storageSize }}

@@ -1,0 +1,49 @@
+# Settings of the PayWallet chart. No secret goes here: the passwords are in the Secret paywallet-db,
+# which Ansible makes from Vault (ADR 0006). The deploy role sets image.tag in safeship-config.
+
+image:
+  repository: docker.io/ayhm00723/paywallet
+  # The full 40-character commit SHA. There is no default: the chart refuses to render without it,
+  # so a deploy can never fall back to "latest".
+  tag: ""
+
+# DESIGN §12: 2 API pods (the Phase 9 HPA scales 2 to 6).
+replicas: 2
+
+# DESIGN §12: API requests and limits.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Settings for the ConfigMap. A change gives a new checksum annotation, so the pods restart (DESIGN §6).
+config:
+  # ₹50,000 in paise. Quoted: Helm would write a large plain number as 5e+06.
+  dailyTransferLimitPaise: "5000000"
+  logLevel: INFO
+
+# Where the app finds Postgres. The password comes from the Secret, not from here.
+database:
+  host: paywallet-postgres
+  name: paywallet
+
+# Minikube publishes this NodePort on 127.0.0.1:30080 in WSL (ansible/roles/minikube).
+service:
+  nodePort: 30080
+
+# Postgres in the cluster (StatefulSet). DESIGN §12: 256Mi/512Mi, 250m/1000m.
+# The official image, the same version as the dev stack. The init script comes from files/.
+postgres:
+  image: postgres:18.7-alpine
+  # About 0.7 KB for each transfer (DESIGN §1), so 1 Gi is much more than the demo needs.
+  storageSize: 1Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi

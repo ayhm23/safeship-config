@@ -1,0 +1,17 @@
+# The init script that makes the login role paywallet_app. The StatefulSet mounts it in
+# /docker-entrypoint-initdb.d. files/10-app-role.sh is a copy of compose/postgres/10-app-role.sh;
+# `make infra-check` fails when the two copies differ.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paywallet-postgres-init
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  # .Files.Get reads the file from the chart. indent 4 puts each line under this key.
+  10-app-role.sh: |
+{{ .Files.Get "files/10-app-role.sh" | indent 4 }}

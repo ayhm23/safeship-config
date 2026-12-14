@@ -1,0 +1,16 @@
+# Keeps at least 1 API pod running when Kubernetes evicts pods on purpose, for example
+# when a node is drained (DESIGN §8).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: paywallet
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paywallet
+      app.kubernetes.io/component: api

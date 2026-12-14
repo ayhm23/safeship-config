@@ -1,0 +1,20 @@
+# Sends traffic to the ready API pods. NodePort 30080: Minikube publishes it for the browser
+# until the Phase 9 Gateway (ADR 0006).
+apiVersion: v1
+kind: Service
+metadata:
+  name: paywallet
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: {{ .Values.service.nodePort }}

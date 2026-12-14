@@ -1,0 +1,21 @@
+# Headless Service of Postgres (no cluster IP): the name paywallet-postgres resolves directly
+# to the Postgres pod. The StatefulSet needs it for the pod's DNS name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: paywallet-postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: database
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

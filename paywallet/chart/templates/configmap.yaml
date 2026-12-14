@@ -1,0 +1,13 @@
+# Settings of the app that are not secret. The app reads them once at start (DESIGN §6);
+# the checksum annotation in deployment.yaml restarts the pods when this file changes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paywallet-config
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+data:
+  DAILY_TRANSFER_LIMIT_PAISE: "{{ .Values.config.dailyTransferLimitPaise }}"
+  LOG_LEVEL: "{{ .Values.config.logLevel }}"
