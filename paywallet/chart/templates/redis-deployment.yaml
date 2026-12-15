@@ -1,0 +1,88 @@
+# Redis for the balance cache, the rate limit and the event stream (DESIGN §6, §8, §9).
+# It keeps nothing on disk (DESIGN §9), so it is a Deployment with no volume claim, not a StatefulSet.
+# Argo CD applies it in sync wave -1, with Postgres, so it runs before the API and the worker start.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paywallet-redis
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: cache
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  replicas: 1
+  # Recreate: the old pod stops before the new one starts. Two Redis pods behind one Service
+  # would split the cache and the event stream.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+      app.kubernetes.io/component: cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: safeship
+        app.kubernetes.io/component: cache
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The redis user of the image (UID 999, GID 1000). Never root.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          # The settings of DESIGN §9, the same as in the dev stack:
+          # 48 MB; only keys with a TTL (cache, rate limit) can be evicted, never the stream;
+          # no RDB file and no AOF file, so Redis never writes to the read-only filesystem.
+          args:
+            - redis-server
+            - --maxmemory
+            - 48mb
+            - --maxmemory-policy
+            - volatile-lru
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: {{ .Values.redis.resources.requests.cpu }}
+              memory: {{ .Values.redis.resources.requests.memory }}
+            limits:
+              cpu: {{ .Values.redis.resources.limits.cpu }}
+              memory: {{ .Values.redis.resources.limits.memory }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # The working folder of the image. With the settings above, nothing is written here.
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 16Mi

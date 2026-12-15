@@ -1,7 +1,7 @@
-# Helm chart of PayWallet: the API, Postgres and the migration Job. Argo CD installs it from a copy in the safeship-config repository (ADR 0006).
+# Helm chart of PayWallet: the API, the worker, Postgres, Redis and the migration Job. Argo CD installs it from a copy in the safeship-config repository (ADR 0006).
 # The chart version changes only when the chart changes; the image tag is the app version.
 apiVersion: v2
 name: paywallet
 description: PayWallet API of the SafeShip project
 type: application
-version: 0.1.0
+version: 0.2.0

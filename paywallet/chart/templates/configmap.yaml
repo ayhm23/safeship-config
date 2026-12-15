@@ -1,5 +1,5 @@
-# Settings of the app that are not secret. The app reads them once at start (DESIGN §6);
-# the checksum annotation in deployment.yaml restarts the pods when this file changes.
+# Settings of the API and the worker that are not secret. Both read them once at start (DESIGN §6);
+# the checksum annotations in deployment.yaml and worker-deployment.yaml restart the pods when this file changes.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,3 +11,9 @@ metadata:
 data:
   DAILY_TRANSFER_LIMIT_PAISE: "{{ .Values.config.dailyTransferLimitPaise }}"
   LOG_LEVEL: "{{ .Values.config.logLevel }}"
+  TRANSFER_RATE_LIMIT_PER_MINUTE: "{{ .Values.config.transferRateLimitPerMinute }}"
+  # Redis has no password locally (PROGRESS.md, Phase 7 follow-up: Phase 8 adds one from Vault).
+  REDIS_URL: "redis://{{ .Values.redis.host }}:6379/0"
+  # Switches for the PERF.md comparisons (DESIGN §12). Keep both true.
+  BALANCE_CACHE_ENABLED: "{{ .Values.config.balanceCacheEnabled }}"
+  PIN_HASH_IN_THREAD: "{{ .Values.config.pinHashInThread }}"

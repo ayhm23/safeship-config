@@ -1,0 +1,19 @@
+# The address paywallet-redis:6379 for the API and the worker (REDIS_URL in the ConfigMap).
+apiVersion: v1
+kind: Service
+metadata:
+  name: paywallet-redis
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: cache
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

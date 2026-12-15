@@ -24,6 +24,12 @@ config:
   # ₹50,000 in paise. Quoted: Helm would write a large plain number as 5e+06.
   dailyTransferLimitPaise: "5000000"
   logLevel: INFO
+  # DESIGN §8: at most 10 transfers a minute from one sender wallet.
+  transferRateLimitPerMinute: "10"
+  # Switches for the PERF.md comparisons (DESIGN §12). Keep both "true". For a comparison run,
+  # PERF.md overrides one of them for a short time with an Argo CD Helm parameter.
+  balanceCacheEnabled: "true"
+  pinHashInThread: "true"
 
 # Where the app finds Postgres. The password comes from the Secret, not from here.
 database:
@@ -47,3 +53,26 @@ postgres:
     limits:
       cpu: 1000m
       memory: 512Mi
+
+# Redis in the cluster (Deployment, no persistence). DESIGN §12: 32Mi/64Mi, 50m/200m.
+redis:
+  image: redis:8.10.5-alpine3.23
+  host: paywallet-redis
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 64Mi
+
+# The worker: outbox relay and notification consumer. DESIGN §12: 1 pod, 64Mi/128Mi, 50m/200m.
+worker:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
