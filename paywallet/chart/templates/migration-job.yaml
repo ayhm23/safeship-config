@@ -14,9 +14,10 @@ metadata:
     # Argo CD deletes the old Job just before it makes the next one. Until then, its log stays readable.
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
-  # Try 3 times at most, for 5 minutes at most. Then the sync fails and the old app keeps running.
+  # Try 3 times at most, for 10 minutes at most. Then the sync fails and the old app keeps running.
+  # The time includes the Vault Agent init container, which is slow when the laptop is busy.
   backoffLimit: 2
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 600
   template:
     metadata:
       labels:
