@@ -2,4 +2,4 @@
 # Argo CD gives this file to the chart in paywallet/chart.
 image:
   tag: "1c997d4aaf1cead01f8dddad3d9fe03cf122640d"
-  digest: "sha256:63535d7373627daf6dba989311fb7e023e1a37141313d1576b9ab474dca7a728"
+  digest: "sha256:d06233c9a5082db2fa230ae3030fea60ecf87eb07efc4920ee7fe88ab70c2c7e"
