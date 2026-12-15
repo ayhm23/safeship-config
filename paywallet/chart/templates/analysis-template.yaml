@@ -1,0 +1,56 @@
+# The release gate of the canary (ADR 0011). Argo Rollouts runs this template while the canary pods get
+# traffic. It asks Prometheus about the canary pods only, and only about POST /transfers.
+# A failed check aborts the rollout: the traffic goes back to the stable pods.
+#
+# With less than analysis.minRequests requests in the last minute there is nothing to judge,
+# so the query gives no value and the check passes. The demo scripts send enough traffic.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: paywallet-canary-health
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  args:
+    # The Rollout fills this with the hash of the canary pods (label rollouts-pod-template-hash).
+    - name: canary-hash
+  metrics:
+    - name: transfer-error-rate
+      # Measure every 30 s. The first measure waits 30 s, so Prometheus has scraped the new pods.
+      interval: 30s
+      initialDelay: 30s
+      # One bad measure is allowed. The second one fails the analysis and aborts the rollout.
+      failureLimit: 1
+      # Prometheus down or a bad query: 2 errors in a row also abort. No metrics means no promotion.
+      consecutiveErrorLimit: 2
+      # 5xx answers divided by all answers. "len(result) == 0": too few requests, nothing to judge.
+      successCondition: "len(result) == 0 || result[0] <= {{ .Values.analysis.maxErrorRate }}"
+      provider:
+        prometheus:
+          address: {{ .Values.analysis.prometheusAddress | quote }}
+          query: |
+            (
+              (sum(rate(paywallet_http_requests_total{method="POST",route="/transfers",status=~"5..",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m])) or vector(0))
+              /
+              sum(rate(paywallet_http_requests_total{method="POST",route="/transfers",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m]))
+            )
+            and on()
+            (sum(increase(paywallet_http_requests_total{method="POST",route="/transfers",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m])) >= {{ .Values.analysis.minRequests }})
+    - name: transfer-p95-latency
+      interval: 30s
+      initialDelay: 30s
+      failureLimit: 1
+      consecutiveErrorLimit: 2
+      # The 95th percentile of the time of a transfer, in seconds.
+      successCondition: "len(result) == 0 || result[0] <= {{ .Values.analysis.maxP95Seconds }}"
+      provider:
+        prometheus:
+          address: {{ .Values.analysis.prometheusAddress | quote }}
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(paywallet_http_request_duration_seconds_bucket{method="POST",route="/transfers",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m])))
+            and on()
+            (sum(increase(paywallet_http_requests_total{method="POST",route="/transfers",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m])) >= {{ .Values.analysis.minRequests }})

@@ -35,7 +35,7 @@ spec:
         # A settings change restarts the worker too (DESIGN §6).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         {{- if .Values.vault.enabled }}
-        # Vault Agent Injector: the same as in deployment.yaml (the same role and the same password).
+        # Vault Agent Injector: the same as in rollout.yaml (the same role and the same password).
         vault.hashicorp.com/agent-inject: "true"
         vault.hashicorp.com/agent-pre-populate-only: "true"
         vault.hashicorp.com/role: paywallet-app
@@ -109,7 +109,7 @@ spec:
           emptyDir:
             sizeLimit: 1Mi
         {{- if .Values.vault.enabled }}
-        # A ServiceAccount token only for the Vault Agent (see deployment.yaml).
+        # A ServiceAccount token only for the Vault Agent (see rollout.yaml).
         - name: vault-token
           projected:
             sources:

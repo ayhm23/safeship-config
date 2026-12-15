@@ -1,0 +1,28 @@
+# The route from the Gateway to the PayWallet Service (ADR 0011). Only the hostname paywallet.local matches.
+# The request timeout of DESIGN §8 (5 s) is set here, because the Gateway is the first place that sees a slow request.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: paywallet
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+  hostnames:
+    - {{ .Values.gateway.hostname | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      timeouts:
+        request: {{ .Values.gateway.requestTimeout }}
+      backendRefs:
+        - name: paywallet
+          port: 80

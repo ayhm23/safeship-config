@@ -1,5 +1,5 @@
 # Settings of the API and the worker that are not secret. Both read them once at start (DESIGN §6);
-# the checksum annotations in deployment.yaml and worker-deployment.yaml restart the pods when this file changes.
+# the checksum annotations in rollout.yaml and worker-deployment.yaml restart the pods when this file changes.
 apiVersion: v1
 kind: ConfigMap
 metadata:

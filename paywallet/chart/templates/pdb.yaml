@@ -1,5 +1,6 @@
 # Keeps at least 1 API pod running when Kubernetes evicts pods on purpose, for example
-# when a node is drained (DESIGN §8).
+# when a node is drained (DESIGN §8). It selects the pods by label, so it covers the pods of the Rollout:
+# the stable and the canary version both count.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -10,6 +11,9 @@ metadata:
     app.kubernetes.io/component: api
 spec:
   minAvailable: 1
+  # A pod that is not ready (for example when Postgres is down, DESIGN §10) can always be evicted.
+  # Without this, a drain could hang on pods that do not serve traffic anyway.
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/name: paywallet

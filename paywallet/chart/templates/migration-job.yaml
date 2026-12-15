@@ -34,7 +34,7 @@ spec:
         vault.hashicorp.com/role: paywallet-migrate
         vault.hashicorp.com/agent-service-account-token-volume-name: vault-token
         vault.hashicorp.com/agent-inject-secret-database_url: secret/data/paywallet/database
-        # The table owner "postgres". Helm prints the parts in backticks as they are (see deployment.yaml).
+        # The table owner "postgres". Helm prints the parts in backticks as they are (see rollout.yaml).
         vault.hashicorp.com/agent-inject-template-database_url: |
           {{`{{- with secret "secret/data/paywallet/database" -}}`}}postgresql+asyncpg://postgres:{{`{{ .Data.data.password }}`}}@{{ .Values.database.host }}:5432/{{ .Values.database.name }}{{`{{- end }}`}}
       {{- end }}
@@ -81,7 +81,7 @@ spec:
               drop: ["ALL"]
       {{- if .Values.vault.enabled }}
       volumes:
-        # A ServiceAccount token only for the Vault Agent (see deployment.yaml).
+        # A ServiceAccount token only for the Vault Agent (see rollout.yaml).
         - name: vault-token
           projected:
             sources:

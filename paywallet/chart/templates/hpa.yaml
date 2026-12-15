@@ -1,0 +1,45 @@
+# Scales the API Rollout between 2 and 6 pods on CPU (DESIGN §8). The HPA changes the replica count
+# of the Rollout, so the Rollout does not set it (templates/rollout.yaml).
+{{- if .Values.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: paywallet
+  labels:
+    app.kubernetes.io/name: paywallet
+    app.kubernetes.io/part-of: safeship
+    app.kubernetes.io/component: api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: paywallet
+  minReplicas: {{ .Values.hpa.minReplicas }}
+  maxReplicas: {{ .Values.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # Utilization is a share of the CPU request (100m), so 60% = 60m for each pod.
+          averageUtilization: {{ .Values.hpa.cpuUtilizationPercent }}
+  behavior:
+    scaleUp:
+      # React at once, but add at most 2 pods in 30 s, so a short peak does not start 4 pods
+      # that each wait for the Vault Agent.
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      # Wait 60 s of low load (the default is 300 s; shortened for the demo), then remove 1 pod every 30 s.
+      stabilizationWindowSeconds: {{ .Values.hpa.scaleDownStabilizationSeconds }}
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 30
+{{- end }}

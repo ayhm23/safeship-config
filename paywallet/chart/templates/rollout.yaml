@@ -1,7 +1,8 @@
-# The PayWallet API pods. Settings come from the ConfigMap, the database URL from Vault (or, as the
-# fallback, the password from the Secret paywallet-db). Probes, shutdown and resources follow DESIGN §8 and §12.
-apiVersion: apps/v1
-kind: Deployment
+# The PayWallet API as an Argo Rollouts canary (ADR 0011). The pod template is the one of the old Deployment:
+# settings come from the ConfigMap, the database URL from Vault (or, as the fallback, the password from the
+# Secret paywallet-db). Probes, shutdown and resources follow DESIGN §8 and §12.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata:
   name: paywallet
   labels:
@@ -12,18 +13,43 @@ metadata:
     # Argo CD applies the app last: after Postgres (wave -1) and the migration Job (wave 0).
     argocd.argoproj.io/sync-wave: "1"
 spec:
+  # Without an HPA the chart sets the count. With an HPA, the HPA owns the count, so Argo CD
+  # does not fight it.
+  {{- if not .Values.hpa.enabled }}
   replicas: {{ .Values.replicas }}
+  {{- end }}
+  # Fail the rollout (phase Degraded) when new pods are not ready after 10 minutes. The Vault Agent
+  # init container can be slow on a busy laptop (ADR 0010).
+  progressDeadlineSeconds: 600
   selector:
     matchLabels:
       app.kubernetes.io/name: paywallet
       app.kubernetes.io/component: api
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      # Start 1 new pod before an old pod stops, and never go below 2 ready pods,
-      # so a deploy drops no requests.
+    canary:
+      # Start 1 extra pod before an old pod stops, and never go below the wanted count,
+      # so a release drops no requests.
       maxSurge: 1
       maxUnavailable: 0
+      # No traffic router: the share of traffic follows the share of pods (DESIGN §8).
+      steps:
+        - setWeight: 20
+        - pause:
+            duration: {{ .Values.rollout.pauseSeconds }}s
+        - setWeight: 50
+        - pause:
+            duration: {{ .Values.rollout.pauseSeconds }}s
+        - setWeight: 100
+      # The release gate (ADR 0011): runs in the background from the first step. A failed check
+      # aborts the rollout and the stable pods take all the traffic again.
+      analysis:
+        templates:
+          - templateName: paywallet-canary-health
+        startingStep: 0
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
   template:
     metadata:
       labels:
@@ -79,6 +105,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # The canary demo switch (ADR 0011). It is a plain variable of the pod template, not of the
+            # ConfigMap, so it changes the template hash and only the new pods get it.
+            - name: FAULT_TRANSFER_FAILURE_EVERY
+              value: {{ .Values.faults.transferFailureEvery | quote }}
             {{- if not .Values.vault.enabled }}
             # The fallback without Vault: the password from the Secret paywallet-db.
             - name: APP_DB_PASSWORD

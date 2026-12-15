@@ -11,8 +11,34 @@ image:
   # The tag stays in front of it only so that people can read which commit runs.
   digest: ""
 
-# DESIGN §12: 2 API pods (the Phase 9 HPA scales 2 to 6).
+# DESIGN §12: 2 API pods. Used only when hpa.enabled is false (the HPA sets the count, see below).
 replicas: 2
+
+# The canary release (ADR 0011): 20% -> 50% -> 100% of the pods, with a pause after the first two steps.
+rollout:
+  pauseSeconds: 60
+
+# The release gate (DESIGN §10): the canary is aborted when, over one minute, more than 1% of the transfers
+# fail with 5xx, or the p95 time of a transfer is above 300 ms. Fewer than 50 transfers: nothing to judge.
+analysis:
+  prometheusAddress: http://prometheus-server.monitoring.svc.cluster.local
+  maxErrorRate: "0.01"
+  maxP95Seconds: "0.3"
+  minRequests: 50
+
+# The demo switch for a bad release (ADR 0011): every Nth transfer fails with 500. "0" = off.
+# Keep "0". scripts/demo/bad-release.sh sets it for a short time with an Argo CD Helm parameter.
+faults:
+  transferFailureEvery: "0"
+
+# The HPA (DESIGN §8): CPU at 60% of the 100m request, 2 to 6 pods, scale-down after 60 s of low load.
+# With the HPA on, the Rollout has no `replicas`: the HPA owns the count.
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  cpuUtilizationPercent: 60
+  scaleDownStabilizationSeconds: 60
 
 # DESIGN §12: API requests and limits.
 resources:
@@ -46,9 +72,14 @@ database:
 vault:
   enabled: true
 
-# Minikube publishes this NodePort on 127.0.0.1:30080 in WSL (ansible/roles/minikube).
-service:
-  nodePort: 30080
+# The entry point (ADR 0011): an HTTPRoute that attaches to the Gateway "paywallet" in the namespace gateway
+# (k8s/platform/gateway.yaml). Envoy Gateway must be installed first (`make platform-up`).
+gateway:
+  hostname: paywallet.local
+  name: paywallet
+  namespace: gateway
+  # DESIGN §8: a request that takes longer than 5 s gets a 504 from the Gateway.
+  requestTimeout: 5s
 
 # Postgres in the cluster (StatefulSet). DESIGN §12: 256Mi/512Mi, 250m/1000m.
 # The official image, the same version as the dev stack. The init script comes from files/.
