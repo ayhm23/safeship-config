@@ -1,11 +1,15 @@
-# Settings of the PayWallet chart. No secret goes here: the passwords are in the Secret paywallet-db,
-# which Ansible makes from Vault (ADR 0006). The deploy role sets image.tag in safeship-config.
+# Settings of the PayWallet chart. No secret goes here: the app pods get the database URL from Vault
+# (vault.enabled), and Postgres gets the passwords from the Secret paywallet-db, which Ansible makes from Vault (ADR 0006). The deploy role sets image.tag and image.digest in safeship-config.
 
 image:
   repository: docker.io/ayhm00723/paywallet
   # The full 40-character commit SHA. There is no default: the chart refuses to render without it,
   # so a deploy can never fall back to "latest".
   tag: ""
+  # The digest (sha256:...) that Docker Hub gave the image, and that Jenkins signed. Also required.
+  # Kubernetes pulls by the digest, and Kyverno checks the signature of exactly this digest.
+  # The tag stays in front of it only so that people can read which commit runs.
+  digest: ""
 
 # DESIGN §12: 2 API pods (the Phase 9 HPA scales 2 to 6).
 replicas: 2
@@ -31,10 +35,16 @@ config:
   balanceCacheEnabled: "true"
   pinHashInThread: "true"
 
-# Where the app finds Postgres. The password comes from the Secret, not from here.
+# Where the app finds Postgres. The password comes from Vault or the Secret, not from here.
 database:
   host: paywallet-postgres
   name: paywallet
+
+# Vault Agent Injector (Phase 8, ADR 0010). true: an init container in the API, worker and migration pods
+# reads the password from Vault and writes the file /vault/secrets/database_url.
+# false: the fallback (PHASES.md): the pods read the password from the Secret paywallet-db, as in Phase 5.
+vault:
+  enabled: true
 
 # Minikube publishes this NodePort on 127.0.0.1:30080 in WSL (ansible/roles/minikube).
 service:

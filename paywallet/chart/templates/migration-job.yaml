@@ -23,8 +23,24 @@ spec:
         app.kubernetes.io/name: paywallet
         app.kubernetes.io/part-of: safeship
         app.kubernetes.io/component: migration
+      {{- if .Values.vault.enabled }}
+      annotations:
+        # Vault Agent Injector (ADR 0010): the init container reads the owner password with the role
+        # paywallet-migrate and writes /vault/secrets/database_url. alembic/env.py reads that file.
+        vault.hashicorp.com/agent-inject: "true"
+        # Only the init container: a sidecar would keep running, and the Job would never complete.
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/role: paywallet-migrate
+        vault.hashicorp.com/agent-service-account-token-volume-name: vault-token
+        vault.hashicorp.com/agent-inject-secret-database_url: secret/data/paywallet/database
+        # The table owner "postgres". Helm prints the parts in backticks as they are (see deployment.yaml).
+        vault.hashicorp.com/agent-inject-template-database_url: |
+          {{`{{- with secret "secret/data/paywallet/database" -}}`}}postgresql+asyncpg://postgres:{{`{{ .Data.data.password }}`}}@{{ .Values.database.host }}:5432/{{ .Values.database.name }}{{`{{- end }}`}}
+      {{- end }}
     spec:
       restartPolicy: Never
+      # The identity that Vault checks: it can read only the owner password.
+      serviceAccountName: paywallet-migrate
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -35,9 +51,11 @@ spec:
       containers:
         - name: migrate
           # The same image as the app: it holds the Alembic files of this version.
-          image: "{{ .Values.image.repository }}:{{ required "image.tag must be the commit SHA" .Values.image.tag }}"
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be the commit SHA" .Values.image.tag }}@{{ required "image.digest must be the sha256 digest" .Values.image.digest }}"
           imagePullPolicy: IfNotPresent
           command: ["alembic", "upgrade", "head"]
+          {{- if not .Values.vault.enabled }}
+          # The fallback without Vault: the owner password from the Secret paywallet-db.
           env:
             - name: OWNER_DB_PASSWORD
               valueFrom:
@@ -47,6 +65,7 @@ spec:
             # The table owner. The app role paywallet_app cannot create or change tables.
             - name: DATABASE_URL
               value: "postgresql+asyncpg://postgres:$(OWNER_DB_PASSWORD)@{{ .Values.database.host }}:5432/{{ .Values.database.name }}"
+          {{- end }}
           resources:
             requests:
               cpu: 100m
@@ -59,3 +78,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+      {{- if .Values.vault.enabled }}
+      volumes:
+        # A ServiceAccount token only for the Vault Agent (see deployment.yaml).
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: vault
+                  expirationSeconds: 600
+      {{- end }}

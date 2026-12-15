@@ -1,5 +1,5 @@
-# The PayWallet API pods. Settings come from the ConfigMap, the database password from the
-# Secret paywallet-db. Probes, shutdown and resources follow DESIGN §8 and §12.
+# The PayWallet API pods. Settings come from the ConfigMap, the database URL from Vault (or, as the
+# fallback, the password from the Secret paywallet-db). Probes, shutdown and resources follow DESIGN §8 and §12.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,7 +34,24 @@ spec:
         # A hash of the rendered ConfigMap. When a setting changes, the hash changes,
         # so Kubernetes starts new pods that read the new value (DESIGN §6).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.vault.enabled }}
+        # Vault Agent Injector (ADR 0010): it adds an init container that logs in to Vault with the
+        # ServiceAccount paywallet, reads the app password and writes /vault/secrets/database_url.
+        vault.hashicorp.com/agent-inject: "true"
+        # Only the init container, no sidecar: the password does not change while the pod runs.
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/role: paywallet-app
+        # The token for Vault comes from the volume vault-token below, not from the default token mount.
+        vault.hashicorp.com/agent-service-account-token-volume-name: vault-token
+        vault.hashicorp.com/agent-inject-secret-database_url: secret/data/paywallet/database-app
+        # The file holds the whole database URL. The app reads it as DATABASE_URL (paywallet/settings.py).
+        # Helm prints the parts in backticks as they are, so the Vault Agent gets its own template markers.
+        vault.hashicorp.com/agent-inject-template-database_url: |
+          {{`{{- with secret "secret/data/paywallet/database-app" -}}`}}postgresql+asyncpg://paywallet_app:{{`{{ .Data.data.password }}`}}@{{ .Values.database.host }}:5432/{{ .Values.database.name }}{{`{{- end }}`}}
+        {{- end }}
     spec:
+      # The identity that Vault checks (templates/serviceaccounts.yaml).
+      serviceAccountName: paywallet
       # The app does not call the Kubernetes API, so it gets no token.
       automountServiceAccountToken: false
       # preStop 5 s + uvicorn graceful shutdown 20 s < 30 s (DESIGN §8).
@@ -47,8 +64,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: "{{ .Values.image.repository }}:{{ required "image.tag must be the commit SHA" .Values.image.tag }}"
-          # A tag is one commit SHA and never moves, so a cached image is always correct.
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be the commit SHA" .Values.image.tag }}@{{ required "image.digest must be the sha256 digest" .Values.image.digest }}"
+          # A digest names one content and never moves, so a cached image is always correct.
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -62,6 +79,8 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if not .Values.vault.enabled }}
+            # The fallback without Vault: the password from the Secret paywallet-db.
             - name: APP_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -71,6 +90,7 @@ spec:
             # has only letters and digits, so it is safe in a URL.
             - name: DATABASE_URL
               value: "postgresql+asyncpg://paywallet_app:$(APP_DB_PASSWORD)@{{ .Values.database.host }}:5432/{{ .Values.database.name }}"
+            {{- end }}
           # Ready = the app can get a Postgres connection. Only ready pods get traffic.
           readinessProbe:
             httpGet:
@@ -113,3 +133,14 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if .Values.vault.enabled }}
+        # A ServiceAccount token only for the Vault Agent: audience "vault", valid for 10 minutes.
+        # The api container does not mount it, so the app never holds a token.
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: vault
+                  expirationSeconds: 600
+        {{- end }}

@@ -4,4 +4,4 @@ apiVersion: v2
 name: paywallet
 description: PayWallet API of the SafeShip project
 type: application
-version: 0.2.0
+version: 0.4.0
