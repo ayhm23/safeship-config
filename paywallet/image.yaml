@@ -1,5 +1,5 @@
 # Written by the SafeShip deploy role (ansible/roles/deploy). Do not edit by hand.
 # Argo CD gives this file to the chart in paywallet/chart.
 image:
-  tag: "7e1bbe5ecf6c8c46032ee217c2e05c9da3dea5bd"
-  digest: "sha256:461c7e596a92856c8c140e8a6866c04599a75114b964b6ea8b068aa71512751b"
+  tag: "bff41011a82b6653e884d2d457870e81793ce09c"
+  digest: "sha256:af9332d00df40d7759ddedc784429b38f1e47adf50003755a20f6e0aab36798b"
